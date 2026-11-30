@@ -17,6 +17,8 @@ void VertexShader::Init(ID3D11Device* mDevice, LPCWSTR pFileName, D3D11_INPUT_EL
 
 void VertexShader::CreateInputLayout(ID3D11Device* pDevice, D3D11_INPUT_ELEMENT_DESC* layoutDesc, UINT numElements)
 {
+    if (!layoutDesc) return;
+
     ThrowIfFailed(pDevice->CreateInputLayout(layoutDesc, numElements, m_shaderBuffer->GetBufferPointer(), m_shaderBuffer->GetBufferSize(), &m_inputLayout));
 }
 
@@ -27,7 +29,7 @@ void VertexShader::Create(ID3D11Device* pDevice)
 
 ID3D11InputLayout* VertexShader::GetInputLayout() const
 {
-    return m_inputLayout.Get();
+    return m_inputLayout ? m_inputLayout.Get() : nullptr;
 }
 
 void PixelShader::Create(ID3D11Device* pDevice)

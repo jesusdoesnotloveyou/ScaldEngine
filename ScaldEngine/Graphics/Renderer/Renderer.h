@@ -22,6 +22,15 @@ namespace Scald
 
         void ClearBuffer(float r);
         void BindDepthOnlyPass();
+        void DrawScreenQuad();
+
+        void CopyBackBuffer(ComPtr<ID3D11Resource>& dstRes)
+        {
+            ComPtr<ID3D11Resource> srcRes;
+            m_srvBackBuffer->GetResource(&srcRes);
+            m_deviceContext->CopyResource(dstRes.Get(), srcRes.Get());
+        }
+
     protected:
         // Graphics context. Graphics object manages these resources.
         ID3D11Device1* m_device = nullptr;
@@ -31,9 +40,11 @@ namespace Scald
         int mScreenWidth;
 
         // Render Target
-        ComPtr<ID3D11RenderTargetView> mRTV;
+        ComPtr<ID3D11RenderTargetView> m_rtv;
+        // Srv for RT
+        ComPtr<ID3D11ShaderResourceView> m_srvBackBuffer;
         // Depth Stencil
-        ComPtr<ID3D11DepthStencilView> mDSV;
+        ComPtr<ID3D11DepthStencilView> m_dsv;
 
         // TODO: should probably be moved to DeferredRenderer
         ComPtr<ID3D11DepthStencilState> mDSSLessEqual;
@@ -48,7 +59,7 @@ namespace Scald
         // Blend
         ComPtr<ID3D11BlendState> mAdditiveBlendState;
 
-        D3D11_VIEWPORT mViewport = {};
+        D3D11_VIEWPORT m_viewport = {};
 
     protected:
         VertexShader mShadowVertexShader;

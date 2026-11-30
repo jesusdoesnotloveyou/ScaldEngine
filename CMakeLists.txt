@@ -48,6 +48,7 @@ set(INCLUDES
 
     ScaldEngine/Graphics/AssetManager.h
     ScaldEngine/Graphics/DXHelper.h
+    ScaldEngine/Graphics/Filter.h
     ScaldEngine/Graphics/Graphics.h
     ScaldEngine/Graphics/Mesh.h
     ScaldEngine/Graphics/Model.h
@@ -125,6 +126,7 @@ set(SOURCES
     ScaldEngine/Graphics/Scene/PrimitiveSceneProxy.cpp
 
     ScaldEngine/Graphics/AssetManager.cpp
+    ScaldEngine/Graphics/Filter.cpp
     ScaldEngine/Graphics/Graphics.cpp
     ScaldEngine/Graphics/Mesh.cpp
     ScaldEngine/Graphics/Model.cpp

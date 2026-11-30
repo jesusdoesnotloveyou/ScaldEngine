@@ -18,18 +18,25 @@ namespace
     const wchar_t* kDrawGBufferVertexShaderPath              = L"./Data/Shaders/GBufferVS.hlsl";
     const wchar_t* kDrawGBufferPixelShaderPath               = L"./Data/Shaders/GBufferPS.hlsl";
     const wchar_t* kPBRUberPixelShaderPath                   = L"./Data/Shaders/PBRUberPS.hlsl";
-    }  // namespace
+
+    const std::unordered_map<GBufferTextures, DXGI_FORMAT> kGBufferFormats = {
+        {GBufferTextures::DiffuseAlbedo, DXGI_FORMAT_R8G8B8A8_UNORM},
+        {GBufferTextures::Normal,        DXGI_FORMAT_R16G16B16A16_FLOAT},
+        {GBufferTextures::WorldPosition, DXGI_FORMAT_R32G32B32A32_FLOAT},
+    };
+}  // namespace
 
 DeferredRenderer::DeferredRenderer(IDXGISwapChain1* swapChain, ID3D11Device1* device, ID3D11DeviceContext1* deviceContext, UINT width, UINT height)
     : Super(swapChain, device, deviceContext, width, height)
 {
+    ComPtr<ID3D11Texture2D> accumulationTexture;
+
     D3D11_TEXTURE2D_DESC textureDesc = {};
     ZeroMemory(&textureDesc, sizeof(D3D11_TEXTURE2D_DESC));
     textureDesc.Width = width;
     textureDesc.Height = height;
     textureDesc.MipLevels = 1u;
     textureDesc.ArraySize = 1u;
-    textureDesc.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
     textureDesc.SampleDesc.Count = 1u;
     textureDesc.SampleDesc.Quality = 0u;
     textureDesc.Usage = D3D11_USAGE_DEFAULT;
@@ -37,32 +44,29 @@ DeferredRenderer::DeferredRenderer(IDXGISwapChain1* swapChain, ID3D11Device1* de
     textureDesc.CPUAccessFlags = 0u;
     textureDesc.MiscFlags = 0u;
 
-    // back buffer I suppose
-    for (UINT i = 0; i < kGBufferTexturesCount; i++)
-    {
-        ThrowIfFailed(device->CreateTexture2D(&textureDesc, nullptr, &mGBuffer.texture[i]));
-    }
-
     D3D11_RENDER_TARGET_VIEW_DESC renderTargetViewDesc = {};
-    ZeroMemory(&textureDesc, sizeof(D3D11_RENDER_TARGET_VIEW_DESC));
-    renderTargetViewDesc.Format = textureDesc.Format;
+    ZeroMemory(&renderTargetViewDesc, sizeof(D3D11_RENDER_TARGET_VIEW_DESC));
     renderTargetViewDesc.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
 
-    for (UINT i = 0; i < kGBufferTexturesCount; i++)
-    {
-        ThrowIfFailed(device->CreateRenderTargetView(mGBuffer.texture[i].Get(), &renderTargetViewDesc, &mGBuffer.rtv[i]));
-    }
-
     D3D11_SHADER_RESOURCE_VIEW_DESC shaderResourceViewDesc = {};
-    ZeroMemory(&textureDesc, sizeof(D3D11_SHADER_RESOURCE_VIEW_DESC));
-    shaderResourceViewDesc.Format = textureDesc.Format;
+    ZeroMemory(&shaderResourceViewDesc, sizeof(D3D11_SHADER_RESOURCE_VIEW_DESC));
     shaderResourceViewDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
     shaderResourceViewDesc.Texture2D.MipLevels = 1u;
-
-    for (UINT i = 0; i < kGBufferTexturesCount; i++)
+    
+    for (UINT i = 0; i < static_cast<int>(GBufferTextures::GBufferSize); i++)
     {
-        ThrowIfFailed(device->CreateShaderResourceView(mGBuffer.texture[i].Get(), &shaderResourceViewDesc, &mGBuffer.srv[i]));
+        textureDesc.Format = kGBufferFormats.at(static_cast<GBufferTextures>(i));
+        renderTargetViewDesc.Format = textureDesc.Format;
+        shaderResourceViewDesc.Format = textureDesc.Format;
+
+        ThrowIfFailed(device->CreateTexture2D(&textureDesc, nullptr, &accumulationTexture));
+        ThrowIfFailed(device->CreateRenderTargetView(accumulationTexture.Get(), &renderTargetViewDesc, &mGBuffer.rtv[i]));
+        ThrowIfFailed(device->CreateShaderResourceView(accumulationTexture.Get(), &shaderResourceViewDesc, &mGBuffer.srv[i]));
     }
+
+    ThrowIfFailed(device->CreateTexture2D(&textureDesc, nullptr, &accumulationTexture));
+    ThrowIfFailed(device->CreateRenderTargetView(accumulationTexture.Get(), &renderTargetViewDesc, &m_accumulationBuffer.RTV));
+    ThrowIfFailed(device->CreateShaderResourceView(accumulationTexture.Get(), &shaderResourceViewDesc, &m_accumulationBuffer.SRV));
 }
 
 DeferredRenderer::~DeferredRenderer() noexcept {}
@@ -114,16 +118,16 @@ void DeferredRenderer::BindGeometryPass()
         mGBuffer.rtv[2].Get(),  // normals
     };
 
-    m_deviceContext->OMSetRenderTargets(kGBufferTexturesCount, rtvs, mDSV.Get());
+    m_deviceContext->OMSetRenderTargets(static_cast<int>(GBufferTextures::GBufferSize), rtvs, m_dsv.Get());
     // See ClearBuffer
     m_deviceContext->ClearRenderTargetView(mGBuffer.rtv[0].Get(), Colors::LightSteelBlue);
     m_deviceContext->ClearRenderTargetView(mGBuffer.rtv[1].Get(), Colors::Black);
     m_deviceContext->ClearRenderTargetView(mGBuffer.rtv[2].Get(), Colors::Black);
-    //m_deviceContext->ClearDepthStencilView(mDSV.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0u);
+    //m_deviceContext->ClearDepthStencilView(m_dsv.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0u);
 
     m_deviceContext->VSSetShader(m_opaqueVertexShader.Get(), nullptr, 0u);
 
-    m_deviceContext->RSSetViewports(1u, &mViewport);
+    m_deviceContext->RSSetViewports(1u, &m_viewport);
     m_deviceContext->RSSetState(mRasterizerStateCullBack.Get());
 
     m_deviceContext->PSSetShader(m_opaquePixelShader.Get(), nullptr, 0u);
@@ -134,12 +138,12 @@ void DeferredRenderer::BindLightingPass()
 {
     m_deviceContext->IASetInputLayout(m_lightingVertexShader.GetInputLayout());
 
-    m_deviceContext->OMSetRenderTargets(1u, mRTV.GetAddressOf(), mDSV.Get());
-    m_deviceContext->ClearRenderTargetView(mRTV.Get(), Colors::Black);  // to make separate pass in RenderDoc
+    m_deviceContext->OMSetRenderTargets(1u, m_accumulationBuffer.RTV.GetAddressOf(), m_dsv.Get());
+    m_deviceContext->ClearRenderTargetView(m_accumulationBuffer.RTV.Get(), Colors::Black);  // to make separate pass in RenderDoc
 
     m_deviceContext->VSSetShader(m_lightingVertexShader.Get(), nullptr, 0u);
 
-    m_deviceContext->RSSetViewports(1u, &mViewport);
+    m_deviceContext->RSSetViewports(1u, &m_viewport);
     m_deviceContext->RSSetState(mRasterizerStateCullBack.Get());
 
     float blendFactor[4] = {0.0f, 0.0f, 0.0f, 0.0f};
@@ -157,10 +161,10 @@ void DeferredRenderer::BindLightingPass()
 void DeferredRenderer::BindTransparentPass()
 {
     m_deviceContext->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    m_deviceContext->OMSetRenderTargets(1u, mRTV.GetAddressOf(), nullptr);
-    ClearBuffer(.0f);
+    m_deviceContext->OMSetRenderTargets(1u, m_accumulationBuffer.RTV.GetAddressOf(), nullptr);
+    //ClearBuffer(.0f);
 
-    m_deviceContext->RSSetViewports(1u, &mViewport);
+    m_deviceContext->RSSetViewports(1u, &m_viewport);
     m_deviceContext->RSSetState(mRasterizerStateCullBack.Get());
 
     m_deviceContext->ClearState();
@@ -169,21 +173,29 @@ void DeferredRenderer::BindTransparentPass()
 void DeferredRenderer::BindParticlesPass()
 {
     m_deviceContext->RSSetState(mRasterizerStateCullNone.Get());
-    m_deviceContext->RSSetViewports(1u, &mViewport);
-    m_deviceContext->OMSetRenderTargets(1u, mRTV.GetAddressOf(), mDSV.Get());
+    m_deviceContext->RSSetViewports(1u, &m_viewport);
+    m_deviceContext->OMSetRenderTargets(1u, m_accumulationBuffer.RTV.GetAddressOf(), m_dsv.Get());
     m_deviceContext->OMSetDepthStencilState(mDSSLessEqual.Get(), 0u);
 }
 
-void DeferredRenderer::DrawScreenQuad()
+void DeferredRenderer::BindFilterPass()
 {
-    m_deviceContext->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);  // Quad -> two triangles
-    m_deviceContext->Draw(4u, 0u);
+    // just quad, vertex ids in shader, no layout
+    m_deviceContext->IASetInputLayout(nullptr);
+
+    m_deviceContext->OMSetRenderTargets(1u, m_rtv.GetAddressOf(), m_dsv.Get());
+    m_deviceContext->ClearRenderTargetView(m_rtv.Get(), Colors::White);
+    m_deviceContext->ClearDepthStencilView(m_dsv.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0u);
+
+    m_deviceContext->RSSetViewports(1u, &m_viewport);
+    // TODO: bind accumulation screen
+    m_deviceContext->PSSetShaderResources(0u, 1u, m_accumulationBuffer.SRV.GetAddressOf());
 }
 
 void DeferredRenderer::DrawGBuffer()
 {
     m_deviceContext->IASetInputLayout(mGBufferVS.GetInputLayout());
-    m_deviceContext->OMSetRenderTargets(1u, mRTV.GetAddressOf(), mDSV.Get());
+    m_deviceContext->OMSetRenderTargets(1u, m_accumulationBuffer.RTV.GetAddressOf(), m_dsv.Get());
 
     m_deviceContext->VSSetShader(mGBufferVS.Get(), nullptr, 0u);
 
@@ -202,10 +214,10 @@ void DeferredRenderer::DrawGBuffer()
 
     m_deviceContext->PSSetShader(mGBufferPS.Get(), nullptr, 0u);
 
-    m_deviceContext->PSSetShaderResources(0u, 1u, mGBuffer.srv[m_GBufferLayer % kGBufferTexturesCount].GetAddressOf());
+    m_deviceContext->PSSetShaderResources(0u, 1u, mGBuffer.srv[m_GBufferLayer % static_cast<int>(GBufferTextures::GBufferSize)].GetAddressOf());
     m_deviceContext->PSSetSamplers(0u, 1u, mSamplerState.GetAddressOf());
 
-    DrawScreenQuad();
+    Renderer::DrawScreenQuad();
 }
 
 void DeferredRenderer::BindWithinFrustum()

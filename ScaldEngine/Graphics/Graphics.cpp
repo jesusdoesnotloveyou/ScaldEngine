@@ -7,6 +7,8 @@
 #include "Renderer/DeferredRenderer.h"
 #include "Shadows/CascadeShadowMap.h"
 #include "Particles/FireParticleSystem.h"
+#include "Filter.h"
+
 #include "Scene/Scene.h"
 #include "Scene/PrimitiveSceneProxy.h"
 #include "Scene/LightSceneProxy.h"
@@ -132,7 +134,8 @@ Graphics::Graphics(HWND hWnd, int width, int height)
             swapChainDesc1.Format = RenderCommon::kBackBufferFormat;
             swapChainDesc1.SampleDesc.Count = 1u;
             swapChainDesc1.SampleDesc.Quality = 0u;
-            swapChainDesc1.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+            // To use backbuffer both as RTV and SRV
+            swapChainDesc1.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT | DXGI_USAGE_SHADER_INPUT;
             swapChainDesc1.BufferCount = RenderCommon::kSwapChainBufferCount;
             swapChainDesc1.Scaling = DXGI_SCALING_NONE;
             swapChainDesc1.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
@@ -161,6 +164,8 @@ Graphics::Graphics(HWND hWnd, int width, int height)
     m_fireParticleSystem = std::make_unique<FireParticleSystem>(m_device1.Get(), m_immediateContext1.Get(), 4096, XMVectorSet(15.0f, 5.0f, 60.0f, 1.0f), m_camera.get());
     // to renderer probably
     m_cascadeShadowMap = std::make_unique<CascadeShadowMap>(m_device1.Get(), RenderCommon::kCascadesShadowMapResolution, RenderCommon::kCascadesShadowMapResolution);
+    
+    m_filter = std::make_unique<Filter>(m_device1.Get(), m_immediateContext1.Get());
 }
 
 Graphics::~Graphics() {}
@@ -178,6 +183,10 @@ void Graphics::Setup()
 
     // Particles
     m_fireParticleSystem->InitializeSystem();
+
+    // Filtering
+    m_filter->InitializeSystem();
+    OutputDebugStringW(L"Filter class is initialized\n");
 
     // Cascade shadows
     m_cascadeShadowMap->UpdateShadowCascadeSplits(m_cameraNearZ, m_cameraFarZ);
@@ -233,6 +242,9 @@ void Graphics::DrawScene(Scene* scene)
     /*m_renderer->BindTransparentPass();
     RenderTransparent();*/
     RenderParticles();
+
+    m_renderer->BindFilterPass();
+    ApplyFilter(Filter::FilterType::FXAA);
 #pragma endregion ForwardPasses
 }
 
@@ -401,6 +413,18 @@ void Graphics::RenderParticles()
     m_renderer->BindParticlesPass();
     m_fireParticleSystem->Render();
     ClearContext();
+}
+
+void Graphics::ApplyFilter(Filter::FilterType filterType)
+{
+    switch (filterType)
+    {
+        case Filter::FilterType::FXAA: 
+            m_filter->Bind();
+            break;
+        default: break;
+    }
+    m_renderer->DrawScreenQuad();
 }
 
 void Graphics::RenderGBuffer()

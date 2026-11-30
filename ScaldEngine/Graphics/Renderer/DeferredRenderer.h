@@ -7,20 +7,32 @@ namespace Scald
 {
     using Microsoft::WRL::ComPtr;
 
-    const UINT kGBufferTexturesCount = 3u;
-
     class Mesh;
+
+    enum class GBufferTextures : uint8_t
+    {
+        DiffuseAlbedo = 0u,
+        Normal,
+        WorldPosition, // TODO: Must be removed. Restore world position from depth instead.
+        GBufferSize
+    };
 
     struct GBuffer
     {
-        ComPtr<ID3D11Texture2D> texture[kGBufferTexturesCount];
-        ComPtr<ID3D11RenderTargetView> rtv[kGBufferTexturesCount];
-        ComPtr<ID3D11ShaderResourceView> srv[kGBufferTexturesCount];
+        ComPtr<ID3D11RenderTargetView> rtv[static_cast<int>(GBufferTextures::GBufferSize)];
+        ComPtr<ID3D11ShaderResourceView> srv[static_cast<int>(GBufferTextures::GBufferSize)];
     };
 
     class DeferredRenderer final : public Renderer
     {
         using Super = Renderer;
+
+        struct AccumulationScreen
+        {
+            ComPtr<ID3D11RenderTargetView> RTV;
+            ComPtr<ID3D11ShaderResourceView> SRV;
+        };
+
     public:
         DeferredRenderer(IDXGISwapChain1* swapChain, ID3D11Device1* device, ID3D11DeviceContext1* deviceContext, UINT width, UINT height);
         virtual ~DeferredRenderer() noexcept override;
@@ -35,8 +47,8 @@ namespace Scald
         void BindLightingPass();
         void BindTransparentPass();
         void BindParticlesPass();
+        void BindFilterPass();
 
-        void DrawScreenQuad();
         // deferred additional task
         void DrawGBuffer();
         FORCEINLINE void ChangeGBufferLayer(int layer) { m_GBufferLayer = layer; }
@@ -57,6 +69,8 @@ namespace Scald
         // deferred additional task
         VertexShader mGBufferVS;
         PixelShader mGBufferPS;
+
+        AccumulationScreen m_accumulationBuffer;
 
         GBuffer mGBuffer;
         int m_GBufferLayer = 0;

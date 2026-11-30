@@ -20,12 +20,14 @@ Renderer::Renderer(IDXGISwapChain1* spawChain, ID3D11Device1* device, ID3D11Devi
     , mScreenWidth(width)
     , mScreenHeight(height)
 {
-    // Step 03: Get the BackBuffer and create RTV
+    // Get the BackBuffer and create RTV
     ComPtr<ID3D11Texture2D> pBackTex;
     // gain access to texture subresource in swap chain (back buffer)
     // check MSDN for more info about GetAddressOf, Get, (&) ReleaseAndGetAddressOf
     ThrowIfFailed(spawChain->GetBuffer(0, __uuidof(ID3D11Texture2D), &pBackTex));
-    ThrowIfFailed(m_device->CreateRenderTargetView(pBackTex.Get(), nullptr, &mRTV));
+    
+    ThrowIfFailed(m_device->CreateRenderTargetView(pBackTex.Get(), nullptr, &m_rtv));
+    ThrowIfFailed(m_device->CreateShaderResourceView(pBackTex.Get(), nullptr, &m_srvBackBuffer));
 
     // Describe our Depth/Stencil Buffer
     ComPtr<ID3D11Texture2D> depthStencilBuffer;
@@ -49,7 +51,7 @@ Renderer::Renderer(IDXGISwapChain1* spawChain, ID3D11Device1* device, ID3D11Devi
     depthStencilViewDesc.Format = depthStencilTextureDesc.Format;
     depthStencilViewDesc.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
     depthStencilViewDesc.Flags = 0u;
-    ThrowIfFailed(device->CreateDepthStencilView(depthStencilBuffer.Get(), &depthStencilViewDesc, &mDSV));
+    ThrowIfFailed(device->CreateDepthStencilView(depthStencilBuffer.Get(), &depthStencilViewDesc, &m_dsv));
 }
 
 void Renderer::SetupShaders()
@@ -78,12 +80,12 @@ void Renderer::CreateDepthStencilState()
 void Renderer::CreateRasterizerState()
 {
     // Step 10: Setup Rasterizer Stage and Viewport
-    mViewport.TopLeftX = 0.0f;
-    mViewport.TopLeftY = 0.0f;
-    mViewport.Width = static_cast<float>(mScreenWidth);
-    mViewport.Height = static_cast<float>(mScreenHeight);
-    mViewport.MinDepth = 0.0f;
-    mViewport.MaxDepth = 1.0f;
+    m_viewport.TopLeftX = 0.0f;
+    m_viewport.TopLeftY = 0.0f;
+    m_viewport.Width = static_cast<float>(mScreenWidth);
+    m_viewport.Height = static_cast<float>(mScreenHeight);
+    m_viewport.MinDepth = 0.0f;
+    m_viewport.MaxDepth = 1.0f;
 
     CD3D11_RASTERIZER_DESC rastDesc = {};
     rastDesc.FillMode = D3D11_FILL_SOLID;
@@ -158,8 +160,8 @@ void Renderer::CreateBlendState()
 void Renderer::ClearBuffer(float r)
 {
     // float color[] = { r, 0.0f, 0.0f, 1.0f };
-    m_deviceContext->ClearRenderTargetView(mRTV.Get(), Colors::Black);
-    m_deviceContext->ClearDepthStencilView(mDSV.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL /*Clearing Both Depth and Stencil*/, 1.0f, 0u);
+    m_deviceContext->ClearRenderTargetView(m_rtv.Get(), Colors::Black);
+    m_deviceContext->ClearDepthStencilView(m_dsv.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL /*Clearing Both Depth and Stencil*/, 1.0f, 0u);
 }
 
 void Renderer::BindDepthOnlyPass()
@@ -170,4 +172,10 @@ void Renderer::BindDepthOnlyPass()
     m_deviceContext->VSSetShader(mShadowVertexShader.Get(), nullptr, 0u);
     m_deviceContext->GSSetShader(mCSMGeometryShader.Get(), nullptr, 0u);
     m_deviceContext->PSSetShader(nullptr, nullptr, 0u);
+}
+
+void Renderer::DrawScreenQuad()
+{
+    m_deviceContext->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);  // Quad -> two triangles
+    m_deviceContext->Draw(4u, 0u);
 }

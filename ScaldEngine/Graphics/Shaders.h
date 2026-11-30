@@ -97,7 +97,7 @@ namespace Scald
         ~GeometryShader() override = default;
 
         static constexpr const char* ShaderTarget() { return "gs_5_0"; }
-        
+
         void Create(ID3D11Device* pDevice);
     };
 

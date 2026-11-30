@@ -5,6 +5,7 @@
 #include "ConstantBuffer.h"
 // For light and particles
 #include "StructuredBuffer.h"
+#include "Filter.h"
 
 #include <array>
 #include <memory>
@@ -23,6 +24,7 @@ namespace Scald
     class Scene;              // Scene contains all renderables (lights, meshes)
     class Model;
     struct Texture;
+    class Filter;
 
     class Graphics
     {
@@ -48,6 +50,7 @@ namespace Scald
         void RenderGeometry(Scene* scene);
         void RenderLighting(Scene* scene);
         void RenderParticles();
+        void ApplyFilter(Filter::FilterType filterType);
 
         void RenderDirectionalLight(Scene* scene);
         void RenderOmniLight(Scene* scene);
@@ -127,6 +130,7 @@ namespace Scald
 
         std::unique_ptr<DeferredRenderer> m_renderer;
         std::unique_ptr<FireParticleSystem> m_fireParticleSystem;
+        std::unique_ptr<Filter> m_filter;
 
         // Shadows
         // TODO: should probably placed in light class
